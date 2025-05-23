@@ -28,6 +28,40 @@ jobs:
       - name: Check Ruff formatting (must be clean)
         run: ruff format . --check
 
+  auto_fix_format:
+    if: failure() && needs.check_coding_style.result == 'failure' && github.event_name == 'push'
+    needs: [check_coding_style]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ruff
+        run: pip install ruff
+
+      - name: Run Ruff auto-format
+        run: ruff format .
+
+      - name: Create Pull Request with formatting fixes
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "style: auto-format using Ruff"
+          branch: ruff/auto-fix-${{ github.run_id }}
+          title: "🤖 Auto-format code with Ruff"
+          body: |
+            This PR was automatically generated because Ruff found formatting issues.
+            Please review and merge.
+          base: ${{ github.ref_name }}
+
   push_to_mirror:
     name: 🚀 Mirror to Epitech repo
     needs: [check_coding_style]
