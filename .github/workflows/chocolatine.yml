@@ -20,10 +20,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run Ruff Lint (check style & formatting)
+      - name: Run Ruff Lint (check style)
         uses: astral-sh/ruff-action@v3
         with:
-          args: check . --format=github
+          args: -- check .
 
       - name: Check Ruff formatting (must be clean)
         run: ruff format . --check
