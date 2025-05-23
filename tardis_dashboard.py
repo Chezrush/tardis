@@ -12,7 +12,7 @@ from src_streamlit.charts import (
     create_station_analysis_chart,
     create_correlation_heatmap,
 )
-from src_streamlit.model import train_prediction_model, predict_delay
+from src_streamlit.model import predict_delay
 import numpy as np
 
 st.set_page_config(
