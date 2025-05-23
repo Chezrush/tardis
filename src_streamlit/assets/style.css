@@ -1,0 +1,33 @@
+/* EPITECH PROJECT, 2025
+   TARDIS - Custom CSS
+   File description:
+   Styling for delay level indicators and tab padding.
+*/
+
+.metric-card {
+    background-color: #f0f2f6;
+    padding: 1rem;
+    border-radius: 0.5rem;
+    margin: 0.5rem 0;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    text-align: center;
+}
+
+.delay-high {
+    color: #ff4b4b;
+    font-weight: bold;
+}
+
+.delay-medium {
+    color: #ffa500;
+    font-weight: bold;
+}
+
+.delay-low {
+    color: #00cc00;
+    font-weight: bold;
+}
+
+.stTabs [data-baseweb="tab-list"] {
+    gap: 2px;
+}
