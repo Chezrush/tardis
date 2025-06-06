@@ -1,4 +1,4 @@
-// /lib/stores/friends-store.ts - Store dédié aux amis
+// /lib/stores/friends-store.ts - Version améliorée
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -19,6 +19,7 @@ interface FriendsStore {
     sentRequests: User[]
     isLoading: boolean
     error: string | null
+    lastUpdated: number | null
 
     // Actions
     setFriends: (friends: User[]) => void
@@ -26,64 +27,108 @@ interface FriendsStore {
     setSentRequests: (requests: User[]) => void
     setLoading: (loading: boolean) => void
     setError: (error: string | null) => void
+    clearError: () => void
 
     // Actions pour gérer les demandes
     addFriend: (friend: User) => void
+    removeFriend: (userId: string) => void
     removeFriendRequest: (userId: string) => void
     addSentRequest: (user: User) => void
     removeSentRequest: (userId: string) => void
 
     // Action pour charger toutes les données
-    loadFriendsData: () => Promise<void>
+    loadFriendsData: (force?: boolean) => Promise<void>
 
     // Actions pour les demandes d'amis
     sendFriendRequest: (userId: string) => Promise<boolean>
     acceptFriendRequest: (userId: string) => Promise<boolean>
     rejectFriendRequest: (userId: string) => Promise<boolean>
+
+    // Actions de recherche
+    searchFriends: (query: string) => User[]
+
+    // Reset store
+    reset: () => void
+}
+
+const initialState = {
+    friends: [],
+    friendRequests: [],
+    sentRequests: [],
+    isLoading: false,
+    error: null,
+    lastUpdated: null,
 }
 
 export const useFriendsStore = create<FriendsStore>()(
     persist(
         (set, get) => ({
-            friends: [],
-            friendRequests: [],
-            sentRequests: [],
-            isLoading: false,
-            error: null,
+            ...initialState,
 
-            setFriends: (friends) => set({ friends }),
-            setFriendRequests: (friendRequests) => set({ friendRequests }),
-            setSentRequests: (sentRequests) => set({ sentRequests }),
+            setFriends: (friends) => set({ friends, lastUpdated: Date.now() }),
+            setFriendRequests: (friendRequests) => set({ friendRequests, lastUpdated: Date.now() }),
+            setSentRequests: (sentRequests) => set({ sentRequests, lastUpdated: Date.now() }),
             setLoading: (isLoading) => set({ isLoading }),
             setError: (error) => set({ error }),
+            clearError: () => set({ error: null }),
 
             addFriend: (friend) => set((state) => ({
-                friends: [...state.friends, friend]
+                friends: [...state.friends.filter(f => f.id !== friend.id), friend],
+                lastUpdated: Date.now()
+            })),
+
+            removeFriend: (userId) => set((state) => ({
+                friends: state.friends.filter(f => f.id !== userId),
+                lastUpdated: Date.now()
             })),
 
             removeFriendRequest: (userId) => set((state) => ({
-                friendRequests: state.friendRequests.filter(req => req.id !== userId)
+                friendRequests: state.friendRequests.filter(req => req.id !== userId),
+                lastUpdated: Date.now()
             })),
 
             addSentRequest: (user) => set((state) => ({
-                sentRequests: [...state.sentRequests, user]
+                sentRequests: [...state.sentRequests.filter(r => r.id !== user.id), user],
+                lastUpdated: Date.now()
             })),
 
             removeSentRequest: (userId) => set((state) => ({
-                sentRequests: state.sentRequests.filter(req => req.id !== userId)
+                sentRequests: state.sentRequests.filter(req => req.id !== userId),
+                lastUpdated: Date.now()
             })),
 
-            loadFriendsData: async () => {
-                const { setLoading, setError, setFriends, setFriendRequests, setSentRequests } = get()
+            searchFriends: (query: string) => {
+                const { friends } = get()
+                if (!query.trim()) return friends
+
+                const searchTerm = query.toLowerCase()
+                return friends.filter((friend) =>
+                    friend.username.toLowerCase().includes(searchTerm) ||
+                    friend.firstName.toLowerCase().includes(searchTerm) ||
+                    friend.lastName.toLowerCase().includes(searchTerm)
+                )
+            },
+
+            loadFriendsData: async (force = false) => {
+                const { setLoading, setError, setFriends, setFriendRequests, setSentRequests, lastUpdated } = get()
+
+                // Éviter les rechargements trop fréquents (cache de 30 secondes)
+                if (!force && lastUpdated && Date.now() - lastUpdated < 30000) {
+                    return
+                }
 
                 setLoading(true)
                 setError(null)
 
                 try {
-                    const response = await fetch('/api/friends')
+                    const response = await fetch('/api/friends', {
+                        headers: {
+                            'Cache-Control': 'no-cache',
+                        },
+                    })
 
                     if (!response.ok) {
-                        throw new Error('Failed to fetch friends data')
+                        throw new Error(`HTTP ${response.status}: Failed to fetch friends data`)
                     }
 
                     const data = await response.json()
@@ -93,14 +138,15 @@ export const useFriendsStore = create<FriendsStore>()(
                     setSentRequests(data.sentRequests || [])
                 } catch (error) {
                     console.error('Error loading friends data:', error)
-                    setError(error instanceof Error ? error.message : 'Unknown error')
+                    setError(error instanceof Error ? error.message : 'Unknown error occurred')
                 } finally {
                     setLoading(false)
                 }
             },
 
             sendFriendRequest: async (userId: string) => {
-                const { setError } = get()
+                const { setError, clearError, loadFriendsData } = get()
+                clearError()
 
                 try {
                     const response = await fetch('/api/friends/request', {
@@ -116,7 +162,8 @@ export const useFriendsStore = create<FriendsStore>()(
                         throw new Error(errorData.error || 'Failed to send friend request')
                     }
 
-                    // Optionnel: ajouter à sentRequests si on veut l'afficher
+                    // Recharger les données pour synchroniser
+                    await loadFriendsData(true)
                     return true
                 } catch (error) {
                     console.error('Error sending friend request:', error)
@@ -126,7 +173,8 @@ export const useFriendsStore = create<FriendsStore>()(
             },
 
             acceptFriendRequest: async (userId: string) => {
-                const { setError, removeFriendRequest, addFriend } = get()
+                const { setError, clearError, loadFriendsData } = get()
+                clearError()
 
                 try {
                     const response = await fetch('/api/friends/accept', {
@@ -142,14 +190,8 @@ export const useFriendsStore = create<FriendsStore>()(
                         throw new Error(errorData.error || 'Failed to accept friend request')
                     }
 
-                    const data = await response.json()
-
-                    // Mettre à jour le store
-                    removeFriendRequest(userId)
-                    if (data.friend) {
-                        addFriend(data.friend)
-                    }
-
+                    // Recharger toutes les données pour être sûr de la synchronisation
+                    await loadFriendsData(true)
                     return true
                 } catch (error) {
                     console.error('Error accepting friend request:', error)
@@ -159,7 +201,8 @@ export const useFriendsStore = create<FriendsStore>()(
             },
 
             rejectFriendRequest: async (userId: string) => {
-                const { setError, removeFriendRequest } = get()
+                const { setError, clearError, removeFriendRequest } = get()
+                clearError()
 
                 try {
                     const response = await fetch('/api/friends/reject', {
@@ -175,16 +218,19 @@ export const useFriendsStore = create<FriendsStore>()(
                         throw new Error(errorData.error || 'Failed to reject friend request')
                     }
 
-                    // Mettre à jour le store
+                    // Mise à jour optimiste pour la réactivité
                     removeFriendRequest(userId)
-
                     return true
                 } catch (error) {
                     console.error('Error rejecting friend request:', error)
                     setError(error instanceof Error ? error.message : 'Failed to reject friend request')
+                    // Recharger en cas d'erreur pour revenir à l'état cohérent
+                    get().loadFriendsData(true)
                     return false
                 }
             },
+
+            reset: () => set(initialState),
         }),
         {
             name: 'friends-storage',
@@ -192,7 +238,15 @@ export const useFriendsStore = create<FriendsStore>()(
                 friends: state.friends,
                 friendRequests: state.friendRequests,
                 sentRequests: state.sentRequests,
+                lastUpdated: state.lastUpdated,
             }),
+            // Éviter la persistance si les données sont obsolètes (> 5 minutes)
+            migrate: (persistedState: any, version) => {
+                if (persistedState.lastUpdated && Date.now() - persistedState.lastUpdated > 300000) {
+                    return initialState
+                }
+                return persistedState
+            },
         }
     )
 )
