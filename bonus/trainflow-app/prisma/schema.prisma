@@ -1,0 +1,240 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  name                String
+  firstName           String
+  lastName            String
+  username            String?  @unique
+  profilePicture      String?
+  emailVerified       Boolean
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  twoFactorEnabled    Boolean?
+  language            String?
+  theme               String?
+  totalSearches       Int      @default(0)
+  totalDelayMinutes   Int      @default(0)
+  onboardingCompleted Boolean  @default(false)
+
+  // Relations
+  sessions       Session[]
+  accounts       Account[]
+  twofactors     TwoFactor[]
+  searches       Search[]
+  friendships    Friendship[]    @relation("UserFriends")
+  friendOf       Friendship[]    @relation("FriendOf")
+  favorites      Favorite[]
+  sharedFrom     SharedSearch[]  @relation("SharedFrom")
+  sharedTo       SharedSearch[]  @relation("SharedTo")
+  userChallenges UserChallenge[]
+  userBadges     UserBadge[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @updatedAt
+
+  @@map("verification")
+}
+
+model TwoFactor {
+  id          String @id @default(cuid())
+  secret      String
+  backupCodes String
+  userId      String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("twoFactor")
+}
+
+model Station {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  code         String   @unique
+  delayScore   Int      @default(100)
+  averageDelay Int      @default(0)
+  line         String
+  lineColor    String
+  latitude     Float?
+  longitude    Float?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  searchesFrom Search[] @relation("FromStation")
+  searchesTo   Search[] @relation("ToStation")
+
+  @@map("stations")
+}
+
+model Search {
+  id             String   @id @default(cuid())
+  userId         String
+  fromStationId  String
+  toStationId    String
+  predictedDelay Int
+  actualDelay    Int?
+  searchedAt     DateTime @default(now())
+
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromStation Station        @relation("FromStation", fields: [fromStationId], references: [id])
+  toStation   Station        @relation("ToStation", fields: [toStationId], references: [id])
+  favorites   Favorite[]
+  shared      SharedSearch[]
+
+  @@map("searches")
+}
+
+model Friendship {
+  id        String   @id @default(cuid())
+  userId    String
+  friendId  String
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+
+  user   User @relation("UserFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friend User @relation("FriendOf", fields: [friendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, friendId])
+  @@map("friendships")
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  searchId  String
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  search Search @relation(fields: [searchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, searchId])
+  @@map("favorites")
+}
+
+model SharedSearch {
+  id         String   @id @default(cuid())
+  fromUserId String
+  toUserId   String
+  searchId   String
+  sharedAt   DateTime @default(now())
+
+  fromUser User   @relation("SharedFrom", fields: [fromUserId], references: [id])
+  toUser   User   @relation("SharedTo", fields: [toUserId], references: [id])
+  search   Search @relation(fields: [searchId], references: [id])
+
+  @@map("shared_searches")
+}
+
+model Challenge {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  goal        Int
+  metric      String
+  createdAt   DateTime @default(now())
+
+  userChallenges UserChallenge[]
+  reward         Reward?
+
+  @@map("challenges")
+}
+
+model Reward {
+  id          String  @id @default(cuid())
+  title       String
+  description String
+  badgeImage  String?
+  challengeId String? @unique
+
+  challenge Challenge? @relation(fields: [challengeId], references: [id])
+
+  @@map("rewards")
+}
+
+model UserChallenge {
+  id          String  @id @default(cuid())
+  userId      String
+  challengeId String
+  progress    Int     @default(0)
+  completed   Boolean @default(false)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+  @@map("user_challenges")
+}
+
+model Badge {
+  id          String   @id @default(cuid())
+  title       String
+  image       String
+  description String
+  createdAt   DateTime @default(now())
+
+  userBadges UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id       String   @id @default(cuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+  @@map("user_badges")
+}
